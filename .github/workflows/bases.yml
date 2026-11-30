@@ -1,26 +1,52 @@
 # Reconstruit les bases (cartes, Pokédex, Connexions) à partir des sources officielles et les publie dans data/.
 # Chaque lundi (accord de l'utilisateur du 26/11/2026), à la demande (bouton « Run workflow »), ou quand les scripts changent.
 # Aucun code des sources n'est exécuté : elles sont seulement lues comme du texte. Actions épinglées par SHA.
+# Notification (demande du 30/11/2026) : un ticket GitHub mentionnant le propriétaire à chaque nouvelle base publiée
+# et en cas d'échec ; « Run workflow » avec « test_notif » coché envoie seulement un ticket de test.
 name: Bases
 
 on:
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:
+    inputs:
+      test_notif:
+        description: 'Envoyer seulement une notification de test'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['sources/**', 'scripts/**', '.github/workflows/**']
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: bases
   cancel-in-progress: false
 
 jobs:
-  build:
+  test-notif:
+    if: github.event_name == 'workflow_dispatch' && inputs.test_notif
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Ticket de test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          node scripts/notif.js test "$OWNER" "$RUNNER_TEMP/n"
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$(cat "$RUNNER_TEMP/n/titre.txt")" --body-file "$RUNNER_TEMP/n/corps.txt"
+
+  build:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.test_notif) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -44,6 +70,9 @@ jobs:
             node sources/poke.js "$T/pokeapi/data/v2/csv" "$T/out/pokedex.json" | tail -c 2000
             node sources/poke2.js "$T/pokeapi/data/v2/csv" "$T/raw.json" "$T/out/connexions.json"; } 2>&1 | tee -a "$T/build.log"
 
+      - name: Tests des scripts
+        run: node --test scripts/notif.test.js 2>&1 | tail -c 4000 | tee -a "$RUNNER_TEMP/build.log"
+
       - name: Validation
         run: node scripts/validate.js "$RUNNER_TEMP/out" data 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
@@ -52,11 +81,23 @@ jobs:
           R=$(node scripts/publish.js "$RUNNER_TEMP/out" data)
           echo "Résultat : $R"
           if [ "$R" = "changed" ]; then
+            git show HEAD:data/cards.json > "$RUNNER_TEMP/ancien-cards.json" 2>/dev/null || : > "$RUNNER_TEMP/ancien-cards.json"
             N=$(node -e "const m=require('./data/manifest.json');console.log(m.counts.cards+' cartes, '+m.counts.sets+' extensions, dernière : '+m.latest.name)")
             git add data
             git -c user.name="bases-bot" -c user.email="actions@github.com" commit -q -m "Bases du $(date -u +%F) : $N"
             git push -q
+            echo "nouvelle=1" >> "$GITHUB_OUTPUT"
           fi
+        id: pub
+
+      - name: Notification (nouvelle base)
+        if: steps.pub.outputs.nouvelle == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          node scripts/notif.js nouveau data "$RUNNER_TEMP/ancien-cards.json" "$OWNER" "$RUNNER_TEMP/n"
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$(cat "$RUNNER_TEMP/n/titre.txt")" --body-file "$RUNNER_TEMP/n/corps.txt"
 
       # En cas d'échec : journal poussé sur la branche ci-log (Claude n'a pas accès aux journaux Actions, seulement au git).
       - name: Journal d'échec (branche ci-log)
@@ -68,3 +109,14 @@ jobs:
           echo "run ${{ github.run_number }} — commit ${{ github.sha }} — $(date -u)" > info.txt
           git add . && git -c user.name=ci -c user.email=ci@local commit -q -m "Échec ${{ github.run_number }}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-log
+
+      - name: Notification (échec)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          RUN: ${{ github.run_number }}
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          node scripts/notif.js echec "$RUN" "$OWNER" "$RUNNER_TEMP/e"
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$(cat "$RUNNER_TEMP/e/titre.txt")" --body-file "$RUNNER_TEMP/e/corps.txt"

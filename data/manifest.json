@@ -1,9 +1,9 @@
 {
  "schema": 1,
- "built": "2026-11-25",
+ "built": "2026-12-12",
  "files": {
   "cards.json": {
-   "sha256": "c38226c14a5047fb3b8e0e6ae37d96f817928c1d719bf6ad26f20f33cb7d8c2c",
+   "sha256": "8f3b2b77c424d5da970c19f9bbbe91878530b86a54af55a520785203df51d347",
    "size": 421589
   },
   "pokedex.json": {
@@ -13,12 +13,17 @@
   "connexions.json": {
    "sha256": "714c739e9a59b549d26008b8e008f5cf3b74a668779cd1236f5037bd5c01875f",
    "size": 4578
+  },
+  "communes.json": {
+   "sha256": "b8a643fafdedd933e640b4fa958f2d1f5192f2050efcbaef0b74ee0a55bf6ead",
+   "size": 1114464
   }
  },
  "counts": {
   "cards": 9528,
   "sets": 169,
-  "species": 1025
+  "species": 1025,
+  "communes": 34964
  },
  "latest": {
   "name": "30ᵉ Anniversaire",

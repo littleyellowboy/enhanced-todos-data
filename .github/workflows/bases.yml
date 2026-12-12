@@ -1,4 +1,4 @@
-# Reconstruit les bases (cartes, Pokédex, Connexions) à partir des sources officielles et les publie dans data/.
+# Reconstruit les bases (cartes, Pokédex, Connexions, communes) à partir des sources officielles et les publie dans data/.
 # Chaque lundi (accord de l'utilisateur du 26/11/2026), à la demande (bouton « Run workflow »), ou quand les scripts changent.
 # Aucun code des sources n'est exécuté : elles sont seulement lues comme du texte. Actions épinglées par SHA.
 # Notification (demande du 30/11/2026) : un ticket GitHub mentionnant le propriétaire à chaque nouvelle base publiée
@@ -62,16 +62,23 @@ jobs:
           git clone -q --depth 1 --filter=blob:none --sparse https://github.com/PokeAPI/pokeapi pokeapi
           git -C pokeapi sparse-checkout set data/v2/csv
 
+      # Communes de France (calcul de trajet hors ligne, 12/12/2026) : JSON de l'API Etalab, seulement lu (50 Mo au plus).
+      - name: Source (communes, geo.api.gouv.fr)
+        run: |
+          curl -sSf --proto '=https' --max-filesize 52428800 --retry 3 --retry-delay 5 --compressed -o "$RUNNER_TEMP/communes-src.json" \
+            'https://geo.api.gouv.fr/communes?fields=nom,codesPostaux,centre,population&format=json'
+
       - name: Construction
         run: |
           T="$RUNNER_TEMP"; mkdir -p "$T/out"
           { node sources/parse.js "$T/tcgdex/data" "$T/raw.json" | tail -c 2000
             node sources/build.js "$T/raw.json" "$T/out/cards.json" "$T/ptcg/cards/en" | tail -c 2000
             node sources/poke.js "$T/pokeapi/data/v2/csv" "$T/out/pokedex.json" | tail -c 2000
-            node sources/poke2.js "$T/pokeapi/data/v2/csv" "$T/raw.json" "$T/out/connexions.json"; } 2>&1 | tee -a "$T/build.log"
+            node sources/poke2.js "$T/pokeapi/data/v2/csv" "$T/raw.json" "$T/out/connexions.json"
+            node sources/communes.js "$T/communes-src.json" "$T/out/communes.json"; } 2>&1 | tee -a "$T/build.log"
 
       - name: Tests des scripts
-        run: node --test scripts/notif.test.js 2>&1 | tail -c 4000 | tee -a "$RUNNER_TEMP/build.log"
+        run: node --test scripts/notif.test.js scripts/communes.test.js 2>&1 | tail -c 4000 | tee -a "$RUNNER_TEMP/build.log"
 
       - name: Validation
         run: node scripts/validate.js "$RUNNER_TEMP/out" data 2>&1 | tee -a "$RUNNER_TEMP/build.log"
